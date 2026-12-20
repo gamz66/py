@@ -1,0 +1,212 @@
+import warnings
+
+warnings.filterwarnings("ignore", category=FutureWarning, module="fitz")
+
+import os
+from pdf2docx import Converter
+from docx2pdf import convert
+from PIL import Image
+
+IMAGE_EXTENSIONS = (".jpeg", ".gif", ".png", ".jpg")
+
+
+def print_menu():
+    current_dir = os.getcwd()
+    print(f"\nТекущий каталог: {current_dir}")
+    print("Выберите действие:")
+    print("0. Сменить рабочий каталог")
+    print("1. Преобразовать PDF в Docx")
+    print("2. Преобразовать Docx в PDF")
+    print("3. Произвести сжатие изображений")
+    print("4. Удалить группу файлов")
+    print("5. Выход")
+
+
+def change_directory():
+    new_path = input("Укажите корректный путь к рабочему каталогу: ").strip().strip('"').strip("'")
+    if os.path.isdir(new_path):
+        os.chdir(new_path)
+    else:
+        print("Ошибка: указанный каталог не существует.")
+
+
+def list_files_by_extensions(extensions):
+    current_dir = os.getcwd()
+    files = [
+        f for f in os.listdir(current_dir)
+        if os.path.isfile(os.path.join(current_dir, f)) and f.lower().endswith(extensions)
+    ]
+    files.sort()
+    return files
+
+
+def select_files_for_action(extensions, label):
+    files = list_files_by_extensions(extensions)
+    print(f"Список файлов с расширением {label} в данном каталоге:")
+    if not files:
+        print("Файлы не найдены.")
+        return []
+
+    for idx, name in enumerate(files, start=1):
+        print(f"{idx}. {name}")
+
+    raw = input(
+        "Введите номер файла для преобразования "
+        "(чтобы преобразовать все файлы из данного каталога введите 0): "
+    ).strip()
+
+    try:
+        choice = int(raw)
+    except ValueError:
+        print("Ошибка: введите целое число.")
+        return []
+
+    if choice == 0:
+        return files
+    if 1 <= choice <= len(files):
+        return [files[choice - 1]]
+
+    print("Ошибка: некорректный номер файла.")
+    return []
+
+
+def pdf_to_docx():
+    selected = select_files_for_action((".pdf",), ".pdf")
+    for filename in selected:
+        pdf_path = os.path.join(os.getcwd(), filename)
+        docx_path = os.path.splitext(pdf_path)[0] + ".docx"
+        try:
+            cv = Converter(pdf_path)
+            cv.convert(docx_path)
+            cv.close()
+            print(f'Файл "{filename}" успешно преобразован в "{os.path.basename(docx_path)}".')
+        except Exception as e:
+            print(f'Ошибка при преобразовании "{filename}": {e}')
+
+
+def docx_to_pdf():
+    selected = select_files_for_action((".docx",), ".docx")
+    for filename in selected:
+        docx_path = os.path.join(os.getcwd(), filename)
+        pdf_path = os.path.splitext(docx_path)[0] + ".pdf"
+        try:
+            convert(docx_path, pdf_path)
+            print(f'Файл "{filename}" успешно преобразован в "{os.path.basename(pdf_path)}".')
+        except Exception as e:
+            print(f'Ошибка при преобразовании "{filename}": {e}')
+
+
+def compress_images():
+    selected = select_files_for_action(IMAGE_EXTENSIONS, str(IMAGE_EXTENSIONS))
+    if not selected:
+        return
+
+    raw_quality = input("Введите параметры сжатия (от 0 до 100%): ").strip()
+    try:
+        quality = int(raw_quality)
+    except ValueError:
+        print("Ошибка: введите целое число от 0 до 100.")
+        return
+
+    if not (0 <= quality <= 100):
+        print("Ошибка: значение должно быть в диапазоне от 0 до 100.")
+        return
+
+    output_dir = os.path.join(os.getcwd(), "compressed")
+    os.makedirs(output_dir, exist_ok=True)
+
+    for filename in selected:
+        src_path = os.path.join(os.getcwd(), filename)
+        dst_path = os.path.join(output_dir, filename)
+        try:
+            with Image.open(src_path) as img:
+                ext = os.path.splitext(filename)[1].lower()
+                save_kwargs = {"optimize": True}
+                if ext in (".jpg", ".jpeg"):
+                    if img.mode in ("RGBA", "P"):
+                        img = img.convert("RGB")
+                    save_kwargs["quality"] = quality
+                elif ext == ".png":
+                    save_kwargs["compress_level"] = min(9, max(0, round((100 - quality) / 100 * 9)))
+                img.save(dst_path, **save_kwargs)
+            print(f'Изображение "{filename}" сжато и сохранено в "{dst_path}".')
+        except Exception as e:
+            print(f'Ошибка при сжатии "{filename}": {e}')
+
+
+def delete_group_files():
+    print("Выберите действие:")
+    print("1. Удалить все файлы начинающиеся на определенную подстроку")
+    print("2. Удалить все файлы заканчивающиеся на определенную подстроку")
+    print("3. Удалить все файлы содержащие определенную подстроку")
+    print("4. Удалить все файлы по расширению")
+
+    action = input("Введите номер действия: ").strip()
+    substr = input("Введите подстроку: ").strip()
+    if not substr:
+        print("Ошибка: подстрока не должна быть пустой.")
+        return
+
+    current_dir = os.getcwd()
+    matched = []
+
+    for filename in os.listdir(current_dir):
+        full_path = os.path.join(current_dir, filename)
+        if not os.path.isfile(full_path):
+            continue
+
+        if action == "1" and filename.startswith(substr):
+            matched.append(filename)
+        elif action == "2" and filename.endswith(substr):
+            matched.append(filename)
+        elif action == "3" and substr in filename:
+            matched.append(filename)
+        elif action == "4":
+            ext = substr if substr.startswith(".") else f".{substr}"
+            if filename.lower().endswith(ext.lower()):
+                matched.append(filename)
+
+    if action not in {"1", "2", "3", "4"}:
+        print("Ошибка: неизвестный номер действия.")
+        return
+
+    if not matched:
+        print("Подходящие файлы не найдены.")
+        return
+
+    for filename in matched:
+        full_path = os.path.join(current_dir, filename)
+        try:
+            os.remove(full_path)
+            print(f'Файл: "{filename}" успешно удалён!')
+        except Exception as e:
+            print(f'Не удалось удалить "{filename}": {e}')
+
+
+def main():
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    os.chdir(script_dir)
+
+    while True:
+        print_menu()
+        choice = input("Ваш выбор: ").strip()
+
+        if choice == "0":
+            change_directory()
+        elif choice == "1":
+            pdf_to_docx()
+        elif choice == "2":
+            docx_to_pdf()
+        elif choice == "3":
+            compress_images()
+        elif choice == "4":
+            delete_group_files()
+        elif choice == "5":
+            print("Выход из программы.")
+            break
+        else:
+            print("Неверный выбор. Повторите попытку.")
+
+
+if __name__ == "__main__":
+    main()
